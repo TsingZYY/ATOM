@@ -28,6 +28,13 @@ def new_token_ids(token_ids=()) -> array.array:
     list, which is why `stop_token_sequences` below is converted too, and why
     `BlockManager.compute_hash` pins its dtype.
     """
+    if isinstance(token_ids, np.ndarray):
+        # int32 array: copied in one memcpy; other dtypes are cast first.
+        out = array.array("i")
+        out.frombytes(
+            memoryview(np.ascontiguousarray(token_ids, dtype=np.int32)).cast("B")
+        )
+        return out
     return array.array("i", token_ids)
 
 
@@ -335,7 +342,7 @@ class Sequence:
         self.status = SequenceStatus.WAITING
         self.type = SequenceType.DUMMY
         self.token_ids = new_token_ids(token_ids)
-        self.last_token = token_ids[-1]
+        self.last_token = int(token_ids[-1])
         self.num_draft_tokens = num_draft_tokens
         # `has_per_req_cache=True` means this seq's attention type maintains
         # a per-request stateful buffer outside the paged KV pool (e.g. GDN

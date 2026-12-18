@@ -207,6 +207,12 @@ class AttentionMetadataBuilder(ABC, Generic[T]):
         before it, alike on every TP rank."""
         return False
 
+    def publishes_step_in_build(
+        self, batch: ScheduledBatch, max_seqlen_q: int, defer_spec_status: bool
+    ) -> bool:
+        """True when `build` publishes the step's metadata group whole (``publish_step_group``)."""
+        return False
+
     def settles_spec_status(self, batch: ScheduledBatch, max_seqlen_q: int) -> bool:
         """True when this builder stages the step before the previous verify's
         host-side status and restages what the status moves once it is taken

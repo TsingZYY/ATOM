@@ -52,7 +52,7 @@ SHARED_INTER = 2304  # the shared expert's
 # the loader pads a routed expert's rank share to a multiple of this (``FusedMoE``
 # ``pad_align``) with zero weights
 MOE_PAD = 128
-# the loader stores the shared expert's rank share (split over TP) padded to a
+# on gfx950 the loader stores the shared expert's rank share (split over TP) padded to a
 # multiple of this, zero rows of gate_up and columns of w2
 # (``linear.fp8_group32_k_pad_align``: TP8's 288 stored as 320): the kernels read
 # that stride (``Dims.sh_stored``) and compute the share alone (``sh_inter``).

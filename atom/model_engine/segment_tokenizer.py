@@ -93,8 +93,15 @@ class _Prefix(NamedTuple):
 
 
 class PrefixEncoding(NamedTuple):
-    token_ids: list[int]
+    token_ids: "list[int] | np.ndarray"  # an int32 array for the prefix-hash path
     block_hashes: PrefixBlockHashes | None
+
+
+def _same_ids(ids, ref) -> bool:
+    """Whether `ids` (list or int32 array) holds the ids in the list `ref`."""
+    if isinstance(ids, np.ndarray):
+        return len(ids) == len(ref) and bool(np.array_equal(ids, np.asarray(ref)))
+    return ids == ref
 
 
 def _shared_chars(a: str, b: str, limit: int) -> int:
@@ -195,7 +202,7 @@ class SegmentTokenizer:
         if verify:
             ref = self._tokenizer.encode(prompt)
             with self._lock:
-                if ids != ref:
+                if not _same_ids(ids, ref):
                     if self.enabled:
                         logger.warning(
                             "segment tokenizer: result differs from the plain "
@@ -279,7 +286,11 @@ class SegmentTokenizer:
             n_ids += len(ids)
         chunks.append(split.tail)
         body = np.concatenate(chunks)
-        out = body.tolist()
+        # Keep the ids as the int32 array they already are. The
+        # list below costs a pass to build and the Sequence
+        # then walks it again; only the prefix-hash path (the API server's)
+        # takes the array, `encode()` callers still get a list.
+        out = body if hash_spec is not None else body.tolist()
 
         block_hashes = None
         if hash_spec is not None:
