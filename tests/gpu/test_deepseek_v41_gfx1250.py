@@ -10,8 +10,6 @@ the gate stand-down both modules' `cpu` fixtures apply are in
 tests/deepseek_v41_gfx1250_deployment.py.
 """
 
-import threading
-
 import pytest
 from deepseek_v41_gfx1250_deployment import atom_config, stand_down_device_gate
 

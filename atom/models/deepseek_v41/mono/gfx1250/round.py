@@ -26,8 +26,8 @@ from __future__ import annotations
 import numpy as np
 
 from atom.model_engine.model_hooks import DecodeRound
-from atom.models.deepseek_v41.mono.gfx1250.config import MAX_REQUESTS, ROWS_PER_REQ
 from atom.models.deepseek_v41.mono.gfx1250.abi import dims as _DIMS
+from atom.models.deepseek_v41.mono.gfx1250.config import MAX_REQUESTS, ROWS_PER_REQ
 from atom.models.deepseek_v41.mono.gfx1250.tables import BCOLS, ILW
 from atom.utils.forward_context import RoundService
 
@@ -147,8 +147,7 @@ class SingleStepRound(DecodeRound):
             else:
                 cn["other"] += 1
             if cn["offered"] % 500 == 0:
-                print("V4.1 mono step counters: offered %d served %d declined %d (n>%d requests %d, cudagraph-padded %d, capture-synthetic %d, runner-bootstrap %d, other %d); served by requests %s"
-                      % (cn["offered"], cn["served"], cn["offered"] - cn["served"], MAX_REQUESTS, cn["n>max"], cn["padded"], cn.get("synth", 0), cn.get("boot", 0), cn["other"], dict(sorted(cn["w"].items()))), flush=True)
+                print(f"V4.1 mono step counters: offered {cn['offered']} served {cn['served']} declined {cn['offered'] - cn['served']} (n>{MAX_REQUESTS} requests {cn['n>max']}, cudagraph-padded {cn['padded']}, capture-synthetic {cn.get('synth', 0)}, runner-bootstrap {cn.get('boot', 0)}, other {cn['other']}); served by requests {dict(sorted(cn['w'].items()))}", flush=True)
         on = self.device is not None and self.device.state.on
         if not served:
             if on:

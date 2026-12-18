@@ -15,6 +15,7 @@ the peer receive buffers (``SymmetricPeerBuffer``). The weight tables
 and the step metadata (``buffers``: WEIGHT / STEP) are not bound yet, so construction still refuses at its end and
 ``LazyRunner`` keeps the production path."""
 
+import contextlib
 import dataclasses
 import logging
 import os
@@ -29,8 +30,7 @@ from aiter.dist.parallel_state import (
 )
 
 from atom.model_ops.engram.device.staging import EngramStagedRows, EngramStaging
-from atom.models.deepseek_v41.mono.gfx1250 import buffers
-from atom.models.deepseek_v41.mono.gfx1250 import abi
+from atom.models.deepseek_v41.mono.gfx1250 import abi, buffers, derived, xnack
 from atom.models.deepseek_v41.mono.gfx1250.abi import dims as D
 from atom.models.deepseek_v41.mono.gfx1250.config import (
     MAX_REQUESTS,
@@ -42,7 +42,6 @@ from atom.models.deepseek_v41.mono.gfx1250.config import (
 from atom.models.deepseek_v41.mono.gfx1250.inputs import StepInputs, sim_acc_words
 from atom.models.deepseek_v41.mono.gfx1250.poll_watch import OutputGuard, StepTimeout
 from atom.models.deepseek_v41.mono.gfx1250.tables import StepTables
-from atom.models.deepseek_v41.mono.gfx1250 import derived, xnack
 from atom.mono.runtime import prebuilt_co
 from atom.mono.runtime.consensus import MonoUnsupported, tp_uniform_local_validation
 from atom.mono.runtime.peer_memory import SymmetricPeerBuffer
@@ -74,10 +73,10 @@ _POLL_SITES = None   # the names come from the registry (device._SITE_NAMES), re
 
 def _site_name(i):
     _hxs = abi.device
-    nm = getattr(_hxs, "_SITE_NAMES").__dict__.get(str(i))
+    nm = _hxs._SITE_NAMES.__dict__.get(str(i))
     if nm:
-        return "%s(site %d)" % (nm, i) if i >= 64 else nm
-    return ("wait_count/get/wait_flags site %d" % (i - 32)) if 32 <= i < 64 else "?"
+        return f"{nm}(site {i})" if i >= 64 else nm
+    return f"wait_count/get/wait_flags site {i - 32}" if 32 <= i < 64 else "?"
 
 
 def _clk_sample(self, exit_ticks):
@@ -120,7 +119,7 @@ def _stop_area_live(self):
             ffb.copy_(self.peer.storage[so_ : so_ + 256 * 16].view(torch.int32), non_blocking=True)
         side.synchronize()
         return [int(x) for x in buf] + [int((ffb.view(256, 4)[:, 1] != 0).sum()), int(ffb.to(torch.int64).mul(torch.arange(1, 1025)).sum())]
-    except Exception as ex:
+    except Exception as ex:  # noqa: BLE001 (a diagnostic read must not raise)
         logger.error("V4.1 stopsafe: live STOP-area read failed: %r", ex)
         return [0] * 18
 
@@ -128,10 +127,8 @@ def _stop_area_live(self):
 def _flush_logs():
     for lg_ in (logger, logging.getLogger()):
         for h_ in lg_.handlers:
-            try:
+            with contextlib.suppress(Exception):  # (a handler that cannot flush is skipped)
                 h_.flush()
-            except Exception:
-                pass
 
 
 def _poll_expiry_report(self, why, stop_words=None):
@@ -141,9 +138,9 @@ def _poll_expiry_report(self, why, stop_words=None):
         w = self.scratch["outh"][POLL_EXPIRY_OFF : POLL_EXPIRY_OFF + 64 * 4].view(torch.int32)
         hit = [(i, int(w[i])) for i in range(64) if int(w[i]) != 0]
         sw = stop_words if stop_words is not None else [int(x) for x in self._stop_host]
-        ranks = ["rank %d: %s" % (r_, _site_name(sw[4 + r_] - 1)) for r_ in range(min(D.TP, 12)) if sw[4 + r_] != 0]
+        ranks = [f"rank {r_}: {_site_name(sw[4 + r_] - 1)}" for r_ in range(min(D.TP, 12)) if sw[4 + r_] != 0]
         logger.error("V4.1 single-launch step (rank %d, %s): own expiry words %s; stopped sites by rank: %s (STOP word %#x)", self.rank, why,
-                     ", ".join("%s(site %d)=epoch %d" % (_site_name(i), i, v) for i, v in hit) or "none", "; ".join(ranks) or "none", sw[0] & 0xFFFFFFFF)
+                     ", ".join(f"{_site_name(i)}(site {i})=epoch {v}" for i, v in hit) or "none", "; ".join(ranks) or "none", sw[0] & 0xFFFFFFFF)
         try:   # the per-CTA first-failure records written at the failure itself, in this rank's receive buffer past its STOP word (a side-stream copy: the kernel may still be running)
             _hxf = abi.device
             so_ = self.K["step"].stop_off() + _hxf.FFS_OFF
@@ -159,17 +156,17 @@ def _poll_expiry_report(self, why, stop_words=None):
                 ex_, hi_, clo_, chi_ = (int(x) & 0xFFFFFFFF for x in ffr[cta])
                 if hi_:
                     ck_ = (chi_ << 32) | clo_
-                    ffl.append("CTA %d %s wave %d extra %#x clk %d" % (cta, _site_name((hi_ & 0xFFF) - 1), (hi_ >> 12) & 15, ex_, ck_))
+                    ffl.append(f"CTA {cta} {_site_name((hi_ & 0xFFF) - 1)} wave {(hi_ >> 12) & 15} extra {ex_:#x} clk {ck_}")
                     fft.append((ck_, cta))
             if ffl:
                 logger.error("V4.1 first-failure words (rank %d, pfdefer): %s", self.rank, "; ".join(ffl[:32]))
             if fft:
                 fft.sort()
                 logger.error("V4.1 first failure across ranks (host-time order) rank %d: first CTA %d at host %s (device %d ticks; offset from %d samples); %d CTAs failed, last at +%.1f us",
-                             self.rank, fft[0][1], ("%.6f" % (fft[0][0] * 1e-8 + off_)) if off_ is not None else "n/a", fft[0][0], n_, len(fft), (fft[-1][0] - fft[0][0]) / 100.0)
-        except Exception as e_:   # (never let the report itself fail)
+                             self.rank, fft[0][1], f"{fft[0][0] * 1e-8 + off_:.6f}" if off_ is not None else "n/a", fft[0][0], n_, len(fft), (fft[-1][0] - fft[0][0]) / 100.0)
+        except Exception as e_:  # noqa: BLE001  (never let the report itself fail)
             logger.error("V4.1 first-failure words: unreadable (%s)", e_)
-    except Exception as ex:
+    except Exception as ex:  # noqa: BLE001 (a diagnostic report must not raise)
         logger.error("V4.1 poll expiry report failed: %r", ex)
 
 
@@ -218,7 +215,7 @@ class SingleStepRunner(StepInputs):
         if cache is None:
             cache = get_forward_context().attn_metadata.cache
         window = cache.geometry.window(0, cache.num_pages)
-        # the step is the prebuilt objects (prebuilt/manifest.json): this package ships no kernel source. The constants the
+        # the step is the prebuilt objects (prebuilt/index.json): this package ships no kernel source. The constants the
         # host tables share with them are the manifest's (abi); any mismatch of manifest, toolchain or build knobs refuses
         # mono here (MonoUnsupported: the native path serves)
         if prebuilt_co.source_present(__package__ + ".kernels"):
@@ -428,8 +425,8 @@ class SingleStepRunner(StepInputs):
             # rank's verdict agreed on the TP group's CPU group before any rank serves the width: a width any rank has no
             # matching object for refuses mono on every rank (MonoUnsupported: the native path serves), never a mixed set.
             t_pre = time.perf_counter()
-            key = dict(tp=TP, TR=rows, NL=NL, ndr=NDR, trd=rows // 6 * 5, index_fp4=self.index_fp4, kv_fp4=self.kv_fp4,
-                       xnack_off_codegen=bool(self._xnack_off), plan_key=self._plan_key)
+            key = {"tp": TP, "TR": rows, "NL": NL, "ndr": NDR, "trd": rows // 6 * 5, "index_fp4": self.index_fp4, "kv_fp4": self.kv_fp4,
+                       "xnack_off_codegen": bool(self._xnack_off), "plan_key": self._plan_key}
             fns = launch = error = None
             try:
                 ents = [self._co.find(part=pt, rank=self.rank, **key) for pt in ("target", "draft")]
@@ -439,7 +436,7 @@ class SingleStepRunner(StepInputs):
                         raise MonoUnsupported(f"prebuilt object {ent.get('name')}: no admission verdict")
                 fns = [self._co.load(ent) for ent in ents]
                 launch = tuple(ent["name"] for ent in ents)
-            except Exception as ex:
+            except Exception as ex:  # noqa: BLE001 (any failure refuses the step: MonoUnsupported or a load error)
                 error = ex
             self._agreed_refuse(error, f"the {rows}-row step's prebuilt objects")
             self._fast[rows] = fns
@@ -487,7 +484,7 @@ class SingleStepRunner(StepInputs):
                 for adv in (False, True):
                     pkey, args, _ = self._prep_call(input_ids, step, geom, window, rows, rows // ROWS_PER_REQ, src, adv)
                     self._prep_compile(pkey, geom, args)
-        except Exception as ex:
+        except Exception as ex:  # noqa: BLE001 (any failure refuses the step)
             logger.error("V4.1 single-launch step: the preparation launch's prebuilt object: %s (rank %d)", ex, self.rank)
             error = ex
         self._agreed_refuse(error, "the preparation launch's prebuilt objects")
@@ -590,8 +587,8 @@ class SingleStepRunner(StepInputs):
                 # the main thread waits in an unbounded event wait behind a launch that does not return (the
                 # _wait_stop_ready watchdog is never reached from there): name the sites from the live STOP area, set STOP, drain
                 with torch.cuda.device(self._stop.device):   # (this thread's device: the runner's)
-                    _poll_expiry_report(self, "launch not returning after %d s (%s)" % (LAUNCH_WATCHDOG_S, what), _stop_area_live(self))
-                    self._stopsafe("launch not returning (%s)" % what)
+                    _poll_expiry_report(self, f"launch not returning after {LAUNCH_WATCHDOG_S} s ({what})", _stop_area_live(self))
+                    self._stopsafe(f"launch not returning ({what})")
 
     def _stopsafe(self, why) -> None:
         """The run fails (why): before the error leaves the runner -- and the process frees the buffers the queued launches
@@ -613,7 +610,7 @@ class SingleStepRunner(StepInputs):
                     with torch.cuda.stream(side):
                         self._stop[0:1].copy_(src, non_blocking=True)
                     side.synchronize()
-                except Exception as ex:
+                except Exception as ex:  # noqa: BLE001 (stopsafe must go on to the drain)
                     logger.error("V4.1 stopsafe (rank %d): the host STOP write failed: %r", self.rank, ex)
             logger.error("V4.1 stopsafe (rank %d, %s): live STOP word %#x (%s), first-failure CTAs %d; draining the launches' stream (<= %d s)",
                          self.rank, why, words[0] & 0xFFFFFFFF, "no device wait had failed: set by the host" if words[0] == 0 else "set by a device wait",
@@ -660,10 +657,10 @@ class SingleStepRunner(StepInputs):
                         buf.copy_(self._stop, non_blocking=True)
                     side.synchronize()
                     words = [int(x) for x in buf]
-                except Exception as ex:
+                except Exception as ex:  # noqa: BLE001 (the report goes on with zeros)
                     words = [0] * 16
                     logger.error("V4.1 watchdog STOP-area read failed: %r", ex)
-                _poll_expiry_report(self, "launch not returning after %d s" % LAUNCH_WATCHDOG_S, words)
+                _poll_expiry_report(self, f"launch not returning after {LAUNCH_WATCHDOG_S} s", words)
                 self._stopsafe("launch not returning (STOP copy)")
                 raise RuntimeError(
                     f"V4.1 single-launch step: the previous launch did not return within {LAUNCH_WATCHDOG_S} s (rank {self.rank}; a wait the STOP word cannot end)"

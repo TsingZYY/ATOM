@@ -12,12 +12,11 @@ import pytest
 import torch
 from torch import nn
 
-from atom.models.deepseek_v41.mono.gfx1250 import config
+from atom.models.deepseek_v41.mono.gfx1250 import config, derived
+from atom.models.deepseek_v41.mono.gfx1250.derived import Derived, StorageIndex
 from atom.models.deepseek_v41.mono.kernels.dims import Dims
 from atom.mono.runtime import deployment
-from atom.models.deepseek_v41.mono.gfx1250 import derived
 from atom.mono.runtime.consensus import MonoUnsupported
-from atom.models.deepseek_v41.mono.gfx1250.derived import Derived, StorageIndex
 
 try:  # weights.planes imports atom.model_ops.linear (aiter)
     from atom.models.deepseek_v41.mono.gfx1250 import tables

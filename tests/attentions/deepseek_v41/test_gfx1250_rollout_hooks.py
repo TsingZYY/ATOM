@@ -10,14 +10,14 @@ import pytest
 import torch
 from torch import nn
 
-from tests.attentions.deepseek_v41.helpers import geometry
 from atom.models.deepseek_v41.mono.gfx1250 import rollout
+from tests.attentions.deepseek_v41.helpers import geometry
 
 pytest.importorskip("aiter", reason="the paged cache reaches AITER")
 
 from atom.model_ops.attentions.deepseek_v41.cache import (
     PagedAttentionCache,
-)  # noqa: E402
+)
 
 
 def _builder(cache, runner):

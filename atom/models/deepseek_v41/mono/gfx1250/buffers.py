@@ -26,7 +26,7 @@ from atom.models.deepseek_v41.mono.gfx1250.abi import TP
 
 SCRATCH, PEER, WEIGHT, STEP, STATE, VALUE = "scratch", "peer", "weight", "step", "state", "value"
 
-from atom.models.deepseek_v41.mono.gfx1250.abi import dims as _D  # noqa: E402
+from atom.models.deepseek_v41.mono.gfx1250.abi import dims as _D
 
 T_MAX = _D.T_MAX  # target rows: MAX_REQ requests x (5 drafts + 1) (48 up to a 48-row serve config; 96 for the widest config)
 TD_MAX = _D.MAX_REQ * _D.DSPARK_W  # draft rows: MAX_REQ requests x 5
@@ -193,6 +193,7 @@ TPTRS_ROLE = {
 }
 
 from atom.models.deepseek_v41.mono.gfx1250 import abi as _abi
+
 _RKS_ON = bool(_abi.WP.rks_alloc)   # (router-union e: tail.TPTRS gets 'rks' under the same condition)
 if _RKS_ON:
     TPTRS_ROLE["rks"] = SCRATCH
@@ -235,19 +236,10 @@ CTPTRS_ROLE = {
 
 # a layer row (step.LKEYS)
 LKEYS_ROLE = {
-    **{k: WEIGHT for k in (
-        # attention, FFN front, the next layer's attention front (weights.layer)
-        "wqkv wqkv_s wqb wqb_s woa woa_s wob wob_s qnw kvnw sink fnh fnl hsc hbs nw gate gatef gbias afnh afnl ahsc ahbs anw "
-        # routed experts (in place) and the shared expert plane (weights.planes)
-        "mw13 ms13 mw2 ms2 shplane "
-        # a selecting layer's indexer query / weights, its compressor; an Engram row's kv projection and gate
-        "iqw iqws iww cwkv cnw cape cwk cknw engw engws enggw"
-    ).split()},
-    **{k: STEP for k in (
-        "rcos rsin ksel knsel cplan wplan slots btab ibat ibound iplane iscale cplane ckv cscore kwd kws kmd kms"
-    ).split()},
-    **{k: SCRATCH for k in "ilog isel irow ibmax icand engemb".split()},
-    **{k: VALUE for k in "kring lflags ccap wcap cmain crpp cprow cstate bstride irpp ilw imain".split()},
+    **{k: WEIGHT for k in ["wqkv", "wqkv_s", "wqb", "wqb_s", "woa", "woa_s", "wob", "wob_s", "qnw", "kvnw", "sink", "fnh", "fnl", "hsc", "hbs", "nw", "gate", "gatef", "gbias", "afnh", "afnl", "ahsc", "ahbs", "anw", "mw13", "ms13", "mw2", "ms2", "shplane", "iqw", "iqws", "iww", "cwkv", "cnw", "cape", "cwk", "cknw", "engw", "engws", "enggw"]},
+    **{k: STEP for k in ["rcos", "rsin", "ksel", "knsel", "cplan", "wplan", "slots", "btab", "ibat", "ibound", "iplane", "iscale", "cplane", "ckv", "cscore", "kwd", "kws", "kmd", "kms"]},
+    **{k: SCRATCH for k in ["ilog", "isel", "irow", "ibmax", "icand", "engemb"]},
+    **{k: VALUE for k in ["kring", "lflags", "ccap", "wcap", "cmain", "crpp", "cprow", "cstate", "bstride", "irpp", "ilw", "imain"]},
 }
 
 # the scorer's row width: the widest index bound a step may have. TP8 (c1): 1M tokens at compression 1 (the AgentX trace's

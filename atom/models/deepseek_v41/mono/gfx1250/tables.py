@@ -18,15 +18,15 @@ import time
 
 import torch
 
-from atom.models.deepseek_v41.mono.gfx1250 import buffers
 from atom.models.deepseek_v41.mono.gfx1250 import abi as WP
-from atom.models.deepseek_v41.mono.gfx1250.config import MAX_REQUESTS
+from atom.models.deepseek_v41.mono.gfx1250 import buffers
 from atom.models.deepseek_v41.mono.gfx1250.abi import TP as _TP
+from atom.models.deepseek_v41.mono.gfx1250.config import MAX_REQUESTS
+from atom.models.deepseek_v41.mono.gfx1250.derived import Derived, StorageIndex
 from atom.models.deepseek_v41.mono.gfx1250.weights import draft as draft_weights
 from atom.models.deepseek_v41.mono.gfx1250.weights import layer as layer_weights
 from atom.models.deepseek_v41.mono.gfx1250.weights import planes
 from atom.mono.runtime.consensus import MonoUnsupported
-from atom.models.deepseek_v41.mono.gfx1250.derived import Derived, StorageIndex
 
 _LL = 4 if _TP == 8 else 1   # 32-bit words per selection slot: TP8 (LL1x) 16 B {real, tag, prow, tag}; other TP: one 4 B word
 
@@ -592,15 +592,14 @@ class StepTables:
             for Ly in self.idx_w:
                 spec = self.specs[Ly]
                 units = cache.index_units[spec.kv_owner]
-                if units.fp4:   # natural FP4: values [units, 8, 64], scales [units, 8, 4]
-                    if (
-                        units.layout != "natural"
-                        or units.values.stride() != (512, 64, 1)
-                        or units.scales.stride() != (32, 4, 1)
-                    ):
-                        raise MonoUnsupported(
-                            f"FP4 index plane {units.layout} {units.values.stride()} {units.scales.stride()}"
-                        )
+                if units.fp4 and (   # natural FP4: values [units, 8, 64], scales [units, 8, 4]
+                    units.layout != "natural"
+                    or units.values.stride() != (512, 64, 1)
+                    or units.scales.stride() != (32, 4, 1)
+                ):
+                    raise MonoUnsupported(
+                        f"FP4 index plane {units.layout} {units.values.stride()} {units.scales.stride()}"
+                    )
                 vals = {
                     "iplane": units.values.data_ptr(),
                     "iscale": units.scales.data_ptr() if units.fp4 else 0,

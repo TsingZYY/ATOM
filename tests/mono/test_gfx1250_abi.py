@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026, Advanced Micro Devices, Inc. All rights reserved.
-"""gfx1250/abi.py: constants read from prebuilt/manifest.json, refusals (CPU only; loaded by path, atom.config stubbed)."""
+"""gfx1250/abi.py: constants read through the prebuilt loader (manifest), refusals (CPU only; loaded by path, atom.config stubbed)."""
 
 import importlib.util
 import json
@@ -10,6 +10,7 @@ import types
 
 import pytest
 
+from atom.mono.runtime import prebuilt_co
 from atom.mono.runtime.consensus import MonoUnsupported
 
 ABI_PY = os.path.join(
@@ -43,6 +44,26 @@ BLOCK = {
 }
 
 
+@pytest.fixture(autouse=True)
+def fake_flydsl(monkeypatch):
+    # the constants come through the prebuilt loader, which checks the FlyDSL version the manifest names
+    prebuilt_co._CACHE.clear()
+    monkeypatch.setitem(sys.modules, "flydsl", types.SimpleNamespace(__version__="9.9"))
+
+
+def _write_manifest(tmp_path, block):
+    data = {
+        "schema": 1,
+        "kind": "atom-gfx1250-co",
+        "toolchain": {"flydsl_version": "9.9"},
+        "target": {"arch": "gfx1250"},
+        "objects": [],
+    }
+    if block is not None:
+        data["abi_constants"] = block
+    (tmp_path / "manifest.json").write_text(json.dumps(data))
+
+
 def _load(tmp_path, monkeypatch, block=BLOCK, tp=4, manifest=True):
     cfg = None if tp is None else types.SimpleNamespace(tensor_parallel_size=tp)
     monkeypatch.setitem(
@@ -51,8 +72,7 @@ def _load(tmp_path, monkeypatch, block=BLOCK, tp=4, manifest=True):
         types.SimpleNamespace(peek_current_atom_config=lambda: cfg),
     )
     if manifest:
-        data = {} if block is None else {"abi_constants": block}
-        (tmp_path / "manifest.json").write_text(json.dumps(data))
+        _write_manifest(tmp_path, block)
     spec = importlib.util.spec_from_file_location("abi_under_test", ABI_PY)
     abi = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(abi)
@@ -103,29 +123,29 @@ def test_step_ixr_off_present(tmp_path, monkeypatch):
 
 def test_missing_constant_refused(abi):
     with pytest.raises(MonoUnsupported, match=r"dims\.MISSING is not in the manifest"):
-        abi.dims.MISSING
+        _ = abi.dims.MISSING
     with pytest.raises(MonoUnsupported, match=r"kernels\.tail\.NOPE"):
-        abi.K["tail"].NOPE
+        _ = abi.K["tail"].NOPE
     with pytest.raises(MonoUnsupported, match=r"plan\.NOPE"):
-        abi.WP.NOPE
+        _ = abi.WP.NOPE
 
 
 def test_missing_section_refused(tmp_path, monkeypatch):
     block = {k: v for k, v in BLOCK.items() if k != "device"}
     mod = _load(tmp_path, monkeypatch, block)
     with pytest.raises(KeyError):
-        mod.device.RECV_OFF
+        _ = mod.device.RECV_OFF
 
 
 def test_missing_kernel_module_refused(abi):
     with pytest.raises(KeyError):
-        abi.K["nokernel"].X
+        _ = abi.K["nokernel"].X
 
 
 def test_missing_manifest_refused(tmp_path, monkeypatch):
     mod = _load(tmp_path, monkeypatch, manifest=False)
     with pytest.raises(MonoUnsupported, match="no usable"):
-        mod.dims.H
+        _ = mod.dims.H
     with pytest.raises(MonoUnsupported):
         mod.recv_half()
 
@@ -140,20 +160,20 @@ def test_corrupt_manifest_refused(tmp_path, monkeypatch):
 def test_no_abi_block_refused(tmp_path, monkeypatch, block):
     mod = _load(tmp_path, monkeypatch, block)
     with pytest.raises(MonoUnsupported, match="abi constants"):
-        mod.dims.H
+        _ = mod.dims.H
 
 
 def test_other_tp_refused(tmp_path, monkeypatch):
     mod = _load(tmp_path, monkeypatch, tp=8)
     with pytest.raises(MonoUnsupported, match="TP4, deployment is TP8"):
-        mod.dims.H
+        _ = mod.dims.H
     assert not mod.available()
 
 
 def test_failed_read_not_cached(tmp_path, monkeypatch):
     mod = _load(tmp_path, monkeypatch, manifest=False)
     assert not mod.available()
-    (tmp_path / "manifest.json").write_text(json.dumps({"abi_constants": BLOCK}))
+    _write_manifest(tmp_path, BLOCK)
     assert mod.available() and mod.dims.H == 7168
 
 
@@ -212,5 +232,6 @@ def test_reads_no_environment(tmp_path, monkeypatch):
 
 
 def test_module_source_has_no_env_access():
-    src = open(ABI_PY).read()
+    with open(ABI_PY) as f:
+        src = f.read()
     assert "os.environ" not in src and "getenv" not in src

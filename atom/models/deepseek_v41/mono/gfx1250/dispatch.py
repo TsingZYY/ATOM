@@ -17,8 +17,8 @@ from torch import nn
 from atom.model_engine.token_constraints import has_constraints
 from atom.models.deepseek_v41.mono.gfx1250 import refusal
 from atom.models.deepseek_v41.mono.gfx1250.config import MAX_ROWS, ROWS_PER_REQ
-from atom.models.deepseek_v41.mono.gfx1250.rollout import install_rollout_hooks
 from atom.models.deepseek_v41.mono.gfx1250.numa_opt_out import opt_out_of_numa_balancing
+from atom.models.deepseek_v41.mono.gfx1250.rollout import install_rollout_hooks
 from atom.mono.runtime.consensus import MonoUnsupported
 from atom.mono.runtime.route import LazyRunner
 from atom.mono.runtime.step_override import StepOverrideModel

@@ -3,8 +3,8 @@
 """The host's view of the prebuilt step objects: the layout constants the host tables and buffers must agree on with them.
 
 The prebuilt objects (``prebuilt/``) carry the step kernels; the host builds the pointer tables, scratch and receive buffers
-they read. Every size, offset and name list that agreement needs is recorded in ``prebuilt/manifest.json`` (``abi_constants``)
-by the exporter, from the very source the objects were built from, so constants and objects cannot drift. This module
+they read. Every size, offset and name list that agreement needs is recorded in the prebuilt manifest (``abi_constants``; ``prebuilt/index.json`` names it, it ships inside
+``objects.tar.xz``) by the exporter, from the very source the objects were built from, so constants and objects cannot drift. This module
 exposes them under the names the host uses: ``dims`` (model / deployment dimensions), ``K[<module>]`` (per-kernel
 constants), ``device`` (receive-buffer offsets), ``WP`` (the build knobs the host reads) and ``RECV_HALF``.
 
@@ -14,10 +14,10 @@ for another TP (the deployment then serves the native path).
 
 from __future__ import annotations
 
-import json
 import os
 from types import SimpleNamespace
 
+from atom.mono.runtime import prebuilt_co
 from atom.mono.runtime.consensus import MonoUnsupported
 
 PREBUILT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prebuilt")
@@ -40,12 +40,8 @@ def constants() -> dict:
     """The manifest's ``abi_constants`` for this deployment's TP (read once)."""
     global _C
     if _C is None:
-        path = os.path.join(PREBUILT_DIR, "manifest.json")
-        try:
-            with open(path) as f:
-                block = json.load(f).get("abi_constants")
-        except (OSError, ValueError) as ex:
-            raise MonoUnsupported(f"prebuilt objects: no usable {path}: {ex}") from ex
+        # the loader verifies and unpacks the archive first: the manifest holding the constants is inside it
+        block = prebuilt_co.load_manifest(PREBUILT_DIR).abi_constants
         if not block or int(block.get("tp", 0)) != TP:
             raise MonoUnsupported(
                 f"prebuilt objects: abi constants are for TP{(block or {}).get('tp')}, deployment is TP{TP}"

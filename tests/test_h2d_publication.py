@@ -429,7 +429,7 @@ def test_merged_parts_upload_as_one_and_callbacks_follow():
 
 
 def test_finish_refuses_a_group_still_held():
-    owner, _, first, second, union = _merged_pair()
+    owner, _, first, _second, _union = _merged_pair()
     owner.begin()
     first.set_counts({"a": 8})
     first.hold()

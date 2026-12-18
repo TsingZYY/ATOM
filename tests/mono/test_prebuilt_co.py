@@ -144,14 +144,14 @@ def _multi(tmp_path):
 @pytest.mark.parametrize(
     "key, name",
     [
-        (dict(tp=4, TR=6, rank=0, part="target"), "t6r0"),
-        (dict(tp=4, TR=6, rank=1, part="target"), "t6r1"),
-        (dict(tp=4, TR=12, rank=0, part="target"), "t12r0"),
-        (dict(tp=4, TR=6, rank=0, part="draft"), "d6r0"),
-        (dict(tp=8, TR=6, rank=0, part="target"), "tp8"),
-        (dict(tp=4, TR=6, rank=0, part="prep", prep="tail"), "p6r0b"),
-        (dict(tp=4, TR=6, rank=0, part="prep", prep="head"), "p6r0c"),
-        (dict(tp=4, TR=6, rank=0, part="target", plan_key="X="), "t6r0"),
+        ({"tp": 4, "TR": 6, "rank": 0, "part": "target"}, "t6r0"),
+        ({"tp": 4, "TR": 6, "rank": 1, "part": "target"}, "t6r1"),
+        ({"tp": 4, "TR": 12, "rank": 0, "part": "target"}, "t12r0"),
+        ({"tp": 4, "TR": 6, "rank": 0, "part": "draft"}, "d6r0"),
+        ({"tp": 8, "TR": 6, "rank": 0, "part": "target"}, "tp8"),
+        ({"tp": 4, "TR": 6, "rank": 0, "part": "prep", "prep": "tail"}, "p6r0b"),
+        ({"tp": 4, "TR": 6, "rank": 0, "part": "prep", "prep": "head"}, "p6r0c"),
+        ({"tp": 4, "TR": 6, "rank": 0, "part": "target", "plan_key": "X="}, "t6r0"),
     ],
 )
 def test_find_by_key(tmp_path, key, name):
@@ -161,13 +161,13 @@ def test_find_by_key(tmp_path, key, name):
 @pytest.mark.parametrize(
     "key",
     [
-        dict(tp=2, TR=6, rank=0, part="target"),
-        dict(tp=4, TR=7, rank=0, part="target"),
-        dict(tp=4, TR=6, rank=3, part="target"),
-        dict(tp=4, TR=6, rank=0, part="verify"),
-        dict(tp=4, TR=6, rank=0, part="target", plan_key="X=1"),
-        dict(tp=4, TR=6, rank=0, part="target", extra="field"),
-        dict(tp=4, TR=6, rank=0, part="prep", prep="other"),
+        {"tp": 2, "TR": 6, "rank": 0, "part": "target"},
+        {"tp": 4, "TR": 7, "rank": 0, "part": "target"},
+        {"tp": 4, "TR": 6, "rank": 3, "part": "target"},
+        {"tp": 4, "TR": 6, "rank": 0, "part": "verify"},
+        {"tp": 4, "TR": 6, "rank": 0, "part": "target", "plan_key": "X=1"},
+        {"tp": 4, "TR": 6, "rank": 0, "part": "target", "extra": "field"},
+        {"tp": 4, "TR": 6, "rank": 0, "part": "prep", "prep": "other"},
     ],
 )
 def test_find_mismatch_refused(tmp_path, key):
@@ -361,7 +361,8 @@ def test_loader_reads_no_environment(tmp_path, monkeypatch):
 
 def test_module_source_has_no_env_access():
     # plan_key (the build knobs) and _cache_bases (the standard XDG_CACHE_HOME), nothing else
-    src = open(prebuilt_co.__file__).read()
+    with open(prebuilt_co.__file__) as f:
+        src = f.read()
     assert src.count("os.environ") == 2 and "getenv" not in src
     assert src.count("XDG_CACHE_HOME") >= 1
 
@@ -574,12 +575,8 @@ def test_unusable_cache_everywhere_refused(tmp_path, monkeypatch):
 
 def test_threads_unpack_once(tmp_path, cache, monkeypatch):
     man = prebuilt_co.load_manifest(_write_archive(tmp_path))
-    calls, real = [], prebuilt_co.Manifest._extract
-    monkeypatch.setattr(
-        prebuilt_co.Manifest,
-        "_extract",
-        staticmethod(lambda *a: calls.append(1) or real(*a)),
-    )
+    calls, real = [], prebuilt_co._extract
+    monkeypatch.setattr(prebuilt_co, "_extract", lambda *a: calls.append(1) or real(*a))
     out = []
     ts = [
         threading.Thread(target=lambda: out.append(man.object_dir())) for _ in range(8)
@@ -590,14 +587,14 @@ def test_threads_unpack_once(tmp_path, cache, monkeypatch):
 
 
 def _child(d, log, q):
-    real = prebuilt_co.Manifest._extract
+    real = prebuilt_co._extract
 
     def counted(*a):
         with open(log, "a") as f:
             f.write("x\n")
         return real(*a)
 
-    prebuilt_co.Manifest._extract = staticmethod(counted)
+    prebuilt_co._extract = counted
     try:
         man = prebuilt_co.load_manifest(d)  # every process has its own manifest object
         ent = man.find(**KEY)
@@ -618,3 +615,176 @@ def test_processes_unpack_once(tmp_path, cache):
     # one unpacker, the others waited on the lock
     assert (tmp_path / "log").read_text().count("x") == 1
     assert len(_leftovers(cache)) == 1
+
+
+# index + archive holding the manifest (schema 3, the shipped layout)
+
+
+def _write_packed(tmp_path, objs=None, man_over=None, idx_over=None, first=True):
+    """A schema 3 directory under tmp_path/pb: index.json + objects.tar.xz (manifest.json first, then the objects)."""
+    objs = _objs() if objs is None else objs
+    entries = [
+        _entry(n, {**KEY, "rank": i}, obj=b) for i, (n, b) in enumerate(objs.items())
+    ]
+    man = {
+        "schema": 3,
+        "kind": "atom-gfx1250-co",
+        "toolchain": {"flydsl_version": "9.9"},
+        "target": {"arch": "gfx1250"},
+        "abi_constants": {"tp": 4},
+        "objects": entries,
+    }
+    man.update(man_over or {})
+    raw = json.dumps(man).encode()
+    files = sorted((f"{n}.o", b) for n, b in objs.items())
+    files = (
+        [("manifest.json", raw)] + files if first else files + [("manifest.json", raw)]
+    )
+    blob = _tar_xz(files)
+    d = tmp_path / "pb"
+    d.mkdir(exist_ok=True)
+    (d / "objects.tar.xz").write_bytes(blob)
+    idx = {
+        "schema": 3,
+        "kind": "atom-gfx1250-co",
+        "archive": {
+            "file": "objects.tar.xz",
+            "format": "tar.xz",
+            "bytes": len(blob),
+            "sha256": hashlib.sha256(blob).hexdigest(),
+            "members": len(files),
+        },
+        "manifest": {
+            "file": "manifest.json",
+            "sha256": hashlib.sha256(raw).hexdigest(),
+        },
+        "toolchain": {"flydsl_version": "9.9"},
+        "target": {"arch": "gfx1250"},
+    }
+    idx.update(idx_over or {})
+    (d / "index.json").write_text(json.dumps(idx))
+    return str(d)
+
+
+def test_packed_unpacks_and_loads(tmp_path, cache, fake_flydsl):
+    d = _write_packed(tmp_path)
+    man = prebuilt_co.load_manifest(d)
+    assert man.abi_constants == {"tp": 4} and len(man.objects) == len(NAMES)
+    ent = man.find(**{**KEY, "rank": 2})
+    root = man.object_dir()
+    assert man.load(ent) == ("module", os.path.join(root, "t12r0.o"))
+    assert (
+        os.path.basename(root)
+        == hashlib.sha256(
+            (tmp_path / "pb" / "objects.tar.xz").read_bytes()
+        ).hexdigest()[:16]
+    )
+    assert sorted(os.listdir(root)) == sorted(
+        ["manifest.json"] + [f"{n}.o" for n in NAMES]
+    )
+    assert _leftovers(cache) == [os.path.basename(root)]
+
+
+def test_packed_reuses_the_cache(tmp_path, cache):
+    d = _write_packed(tmp_path)
+    root = prebuilt_co.load_manifest(d).object_dir()
+    prebuilt_co._CACHE.clear()
+    calls = []
+    real = prebuilt_co._extract
+    prebuilt_co._extract = lambda *a: calls.append(1) or real(*a)
+    try:
+        assert prebuilt_co.load_manifest(d).object_dir() == root
+    finally:
+        prebuilt_co._extract = real
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "idx_over",
+    [
+        {"archive": {"file": "objects.tar.xz", "sha256": "0" * 64}},
+        {"archive": {"file": "objects.tar.xz", "sha256": "0" * 64, "bytes": 5}},
+        {"archive": {"file": "gone.tar.xz", "sha256": "0" * 64}},
+        {"archive": None},
+        {"manifest": {"file": "manifest.json", "sha256": "0" * 64}},
+        {"manifest": {"file": "other.json", "sha256": "0" * 64}},
+        {"toolchain": {"flydsl_version": "1.0"}},
+        {"target": {"arch": "gfx950"}},
+        {"schema": 4},
+        {"kind": "other"},
+    ],
+)
+def test_packed_index_refused(tmp_path, cache, idx_over):
+    with pytest.raises(MonoUnsupported):
+        prebuilt_co.load_manifest(_write_packed(tmp_path, idx_over=idx_over))
+    assert not cache.exists() or _leftovers(cache) == []
+
+
+def test_packed_archive_member_count_checked(tmp_path, cache):
+    d = _write_packed(tmp_path)
+    idx = json.loads((tmp_path / "pb" / "index.json").read_text())
+    idx["archive"]["members"] += 1
+    (tmp_path / "pb" / "index.json").write_text(json.dumps(idx))
+    with pytest.raises(MonoUnsupported, match="schema/kind/members"):
+        prebuilt_co.load_manifest(d)
+
+
+@pytest.mark.parametrize(
+    "man_over, match",
+    [
+        ({"schema": 2}, "schema/kind/members"),
+        ({"archive": {"file": "x"}}, "schema/kind/members"),
+        ({"toolchain": {"flydsl_version": "1.0"}}, "flydsl"),
+    ],
+)
+def test_packed_inner_manifest_refused(tmp_path, cache, man_over, match):
+    # the index records the sha256 of exactly these (inconsistent) bytes, so only the inner checks can refuse
+    with pytest.raises(MonoUnsupported, match=match):
+        prebuilt_co.load_manifest(_write_packed(tmp_path, man_over=man_over))
+
+
+def test_packed_manifest_must_be_first_and_recorded(tmp_path, cache):
+    with pytest.raises(MonoUnsupported, match="first archive member"):
+        prebuilt_co.load_manifest(_write_packed(tmp_path, first=False))
+    idx = {"manifest": {"file": "manifest.json", "sha256": "1" * 64}}
+    with pytest.raises(MonoUnsupported, match="first archive member"):
+        prebuilt_co.load_manifest(_write_packed(tmp_path, idx_over=idx))
+    assert not cache.exists() or _leftovers(cache) == []
+
+
+def test_packed_member_digest_refused(tmp_path, cache):
+    # an object whose bytes differ from its manifest entry (the manifest and the index are consistent with each other)
+    objs = _objs()
+    entries = [
+        _entry(n, {**KEY, "rank": i}, obj=b) for i, (n, b) in enumerate(objs.items())
+    ]
+    entries[1]["o_md5"] = "0" * 32
+    d = _write_packed(tmp_path, objs=objs, man_over={"objects": entries})
+    with pytest.raises(MonoUnsupported, match="md5 differs"):
+        prebuilt_co.load_manifest(d)
+    assert _leftovers(cache) == []
+
+
+def test_packed_damaged_cache_is_unpacked_again(tmp_path, cache):
+    d = _write_packed(tmp_path)
+    root = prebuilt_co.load_manifest(d).object_dir()
+    with open(os.path.join(root, "manifest.json"), "ab") as f:
+        f.write(b" ")
+    prebuilt_co._CACHE.clear()
+    man = prebuilt_co.load_manifest(d)
+    assert man.object_dir() == root
+    index = json.loads((tmp_path / "pb" / "index.json").read_text())
+    with open(os.path.join(root, "manifest.json"), "rb") as f:
+        assert hashlib.sha256(f.read()).hexdigest() == index["manifest"]["sha256"]
+    assert _leftovers(cache) == [os.path.basename(root)]
+
+
+def test_index_wins_over_manifest_and_schema2_still_loads(tmp_path, cache):
+    d2 = _write_archive(tmp_path)
+    prebuilt_co._CACHE.clear()
+    assert prebuilt_co.load_manifest(
+        d2
+    ).archive  # schema 2: manifest.json beside the archive
+    prebuilt_co._CACHE.clear()
+    d3 = _write_packed(tmp_path)  # same directory now has index.json too
+    assert d2 == d3 and not prebuilt_co.load_manifest(d3).archive

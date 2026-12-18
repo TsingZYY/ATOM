@@ -365,9 +365,9 @@ class StepInputs:
         ids = input_ids.view(-1)
         bt = step.block_tables
         nbt, cc = bt.shape[0], min(bt.shape[1], BCOLS)
-        bufs = dict(pos=step.positions, ids=ids, bids=step.batch_ids, slots=step.slots, bt=bt, rpos=S["rpos"],
-                    firstp=self.first_positions, tids=S["tids"], dids=S["dids"], ctxkvw=S["ctx_kvw"], ibat=S["ibat"],
-                    btab=S["btab"], slotsd=S["slots"], vis=S["ibound1"])
+        bufs = {"pos": step.positions, "ids": ids, "bids": step.batch_ids, "slots": step.slots, "bt": bt, "rpos": S["rpos"],
+                    "firstp": self.first_positions, "tids": S["tids"], "dids": S["dids"], "ctxkvw": S["ctx_kvw"], "ibat": S["ibat"],
+                    "btab": S["btab"], "slotsd": S["slots"], "vis": S["ibound1"]}
         eng, ex = None, (0,) * 10 + (0, 0, 0, 0)
         # the target's verify commits the accepted prefix's Engram cursor (sample.commit: ATOM's _commit_cursors) when
         # this launch stages the candidates of every request of the step, int64 rows (``committed_in_kernel``)

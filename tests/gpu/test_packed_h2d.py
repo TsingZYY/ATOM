@@ -351,7 +351,7 @@ def test_all_packed_epoch_carries_no_event_and_begin_waits_on_the_flag():
 
 
 def test_direct_copy_in_an_epoch_keeps_the_event():
-    owner, a, b, group = _counting_setup()
+    owner, _a, _b, group = _counting_setup()
     c = buffer(64, device="cuda")
     z = owner.bind(c, "c")
     owner.begin()
@@ -367,7 +367,7 @@ def test_direct_copy_in_an_epoch_keeps_the_event():
 
 
 def test_a_single_live_member_is_a_direct_copy_and_keeps_the_event():
-    owner, a, b, group = _counting_setup()
+    owner, a, _b, group = _counting_setup()
     owner.begin()
     a.cpu.fill_(5)
     _publish(group, (64, None))  # one live member: one DMA, no arena

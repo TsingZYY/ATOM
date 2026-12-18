@@ -69,5 +69,5 @@ def test_unaligned_n_is_zero_padded_and_sliced(monkeypatch, batched):
     ],
 )
 def test_other_weights_are_not_touched(monkeypatch, n, align, group_rows, preshuffled):
-    y, seen, w8, _ = _call(monkeypatch, n, align, group_rows, preshuffled)
+    y, seen, _w8, _ = _call(monkeypatch, n, align, group_rows, preshuffled)
     assert seen["w"].shape == (n, K) and y.shape == (3, n)

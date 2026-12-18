@@ -472,6 +472,7 @@ def test_round_does_not_serve_a_cudagraph_padded_step():
     launch alone (served_by_round -> "a step the decode round gave the launch was not served").
     """
     import numpy as np
+
     from atom.utils.forward_context import RoundService
 
     # round.py reads two table constants from tables.py, whose import chain needs the GPU build of the quantization kernels
@@ -499,14 +500,14 @@ def test_round_does_not_serve_a_cudagraph_padded_step():
         top_ks=np.full(8, -1),
     )
     spans = [NS(end=100)] * 3
-    kw = dict(
-        max_q_len=6,
-        decode=True,
-        tentative=True,
-        is_prefill=False,
-        resumes=None,
-        image_rows=False,
-    )
+    kw = {
+        "max_q_len": 6,
+        "decode": True,
+        "tentative": True,
+        "is_prefill": False,
+        "resumes": None,
+        "image_rows": False,
+    }
     assert (
         rnd.service(batch, spans, 4, 24, **kw) is RoundService.NONE
     )  # padded: 18 launch rows, 24 running tokens

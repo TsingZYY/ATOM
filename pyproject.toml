@@ -63,7 +63,7 @@ include-package-data = true
 atom = [
     "mesh/target/release/libmesh.so",
     "benchmarks/results/schemas/*.json",
-    "models/deepseek_v41/mono/gfx1250/prebuilt/manifest.json",
+    "models/deepseek_v41/mono/gfx1250/prebuilt/index.json",
     "models/deepseek_v41/mono/gfx1250/prebuilt/objects.tar.xz",
 ]
 

@@ -1,0 +1,21 @@
+{
+ "schema": 3,
+ "kind": "atom-gfx1250-co",
+ "archive": {
+  "file": "objects.tar.xz",
+  "format": "tar.xz",
+  "bytes": 2019372,
+  "sha256": "efcfb3d9a097ca2d7844cbf888e58d22b8c22e76264ad0f4a8d6e54e39335468",
+  "members": 297
+ },
+ "manifest": {
+  "file": "manifest.json",
+  "sha256": "a1d55a7b06c2b0e19a68658068d75ccd678c1b32fa0b5d4d9e2f8355d003d5b7"
+ },
+ "toolchain": {
+  "flydsl_version": "0.5.3"
+ },
+ "target": {
+  "arch": "gfx1250"
+ }
+}
